@@ -1,5 +1,5 @@
 pico-8 cartridge // http://www.pico-8.com
-version 42
+version 43
 __lua__
 -- functions and objects
 
@@ -46,20 +46,23 @@ function place_object(o)
  end
 end
 
+-- returns false if it found no
+-- floor near x,y (o is unmoved)
 function place_object_near(o,x,y)
- local placed=false
- while not placed do
-  local ox=x-5+8 * rnd(10)
-  local oy=y-5+8 * rnd(10)
+ for i=1,100 do
+  local ox=x+8*(rnd(10)-5)
+  local oy=y+8*(rnd(10)-5)
   if not intersects_tile(3,ox,oy,8,8)
      and ox>0 and ox<128*8-8
      and oy>0 and oy<64*8-8 then
    o.x=ox
    o.y=oy
-   placed=true
+   return true
   end
  end
+ return false
 end
+
 
 function is_close(x1,y1,x2,y2,d)
  if abs(x1-x2)>d then
@@ -110,6 +113,66 @@ function intersects_tiles(ts,x,y,w,h)
  return false
 end
 
+-- can player p move to nx,ny
+-- without getting closer than
+-- cam_edge to a screen edge?
+-- (moving back inward is always ok)
+function screen_ok(p,nx,ny)
+ -- where p would be on screen
+ local sx=nx-cam.x
+ local sy=ny-cam.y
+
+ -- moving left, into the left edge
+ if nx<p.x and sx<cam_edge then
+  return false
+ end
+ -- moving right, into the right edge
+ if nx>p.x and sx>120-cam_edge then
+  return false
+ end
+ -- moving up, into the top edge
+ if ny<p.y and sy<cam_edge then
+  return false
+ end
+ -- moving down, into the bottom edge
+ if ny>p.y and sy>120-cam_edge then
+  return false
+ end
+
+ return true
+end
+
+-- can the camera move by dx,dy
+-- without pushing a player
+-- closer than cam_edge to an edge?
+function cam_ok(dx,dy)
+ for p in all(players) do
+  -- where p would be on screen
+  -- after the camera moves
+  local sx=p.x-cam.x-dx
+  local sy=p.y-cam.y-dy
+
+  -- camera right pushes players left
+  if dx>0 and sx<cam_edge then
+   return false
+  end
+  -- camera left pushes players right
+  if dx<0 and sx>120-cam_edge then
+   return false
+  end
+  -- camera down pushes players up
+  if dy>0 and sy<cam_edge then
+   return false
+  end
+  -- camera up pushes players down
+  if dy<0 and sy>120-cam_edge then
+   return false
+  end
+ end
+
+ return true
+end
+
 -- usage:
 -- ```
 -- myanim=anim:new({
@@ -133,11 +196,7 @@ anim={
  end,
  
  update=function(self,f)
-  for n=1,#self.sprs do
-   if f / self.fpi % #self.sprs == n - 1 then
-    self.cur=self.sprs[n]
-   end
-  end
+  self.cur=self.sprs[flr(f/self.fpi)%#self.sprs+1]
  end
 }
 
@@ -159,6 +218,8 @@ player={
  },
  dir='right',
  mov=false,
+ mx=0,
+ my=0,
  score=0,
  health=6,
  plume_color=2,
@@ -185,10 +246,14 @@ player={
   local a=btn(4,self.pad)
   local b=btn(5,self.pad)
 
+  -- direction this player is
+  -- trying to move (camera votes)
+  self.mx,self.my=0,0
+
   if self.health<=0 then
    return
   end
-  
+
   if not a and not b then
    self.swd_out=false
   else
@@ -201,7 +266,10 @@ player={
   if l then
    if not self.swd_out then
     if not intersects_tiles({3,17,18},self.x+1-1,self.y+1,6,6) then
-     self.x-=1
+     self.mx=-1
+     if screen_ok(self,self.x-1,self.y) then
+      self.x-=1
+     end
     end
    end
    self.dir='left'
@@ -210,7 +278,10 @@ player={
   if r then
    if not self.swd_out then
     if not intersects_tiles({3,17,18},self.x+1+1,self.y+1,6,6) then
-     self.x+=1
+     self.mx=1
+     if screen_ok(self,self.x+1,self.y) then
+      self.x+=1
+     end
     end
    end
    self.dir='right'
@@ -219,7 +290,10 @@ player={
   if u then
    if not self.swd_out then
     if not intersects_tiles({3,17,18},self.x+1,self.y+1-1,6,6) then
-     self.y-=1
+     self.my=-1
+     if screen_ok(self,self.x,self.y-1) then
+      self.y-=1
+     end
     end
    end
    self.swd_dir='up'
@@ -227,7 +301,10 @@ player={
   if d then
    if not self.swd_out then
     if not intersects_tiles({3,17,18},self.x+1,self.y+1+1,6,6) then
-     self.y+=1
+     self.my=1
+     if screen_ok(self,self.x,self.y+1) then
+      self.y+=1
+     end
     end
    end
    self.swd_dir='down'
@@ -379,28 +456,8 @@ door={
  })
 }
 
--- todo: use
-heart={
- x=0,
- y=0,
- float=anim:new({
-  sprs={1,2},
-  fpi=8
- })
-}
-
--- todo: use
-super_heart={
- x=0,
- y=0,
- float=anim:new({
-  sprs={16,32},
-  fpi=10
- })
-}
-
-p2=player:new({
- plume_color=2,
+p8=player:new({
+ plume_color=8,
  anims={
   move=anim:new({
    sprs={19,21},
@@ -413,8 +470,8 @@ p2=player:new({
  }
 })
 
-p14=player:new({
- plume_color=14,
+p10=player:new({
+ plume_color=10,
  anims={
   move=anim:new({
    sprs={22,24},
@@ -427,8 +484,8 @@ p14=player:new({
  }
 })
 
-p8=player:new({
- plume_color=8,
+p11=player:new({
+ plume_color=11,
  anims={
   move=anim:new({
    sprs={38,40},
@@ -441,21 +498,21 @@ p8=player:new({
  }
 })
 
-p3=player:new({
- plume_color=3,
+p12=player:new({
+ plume_color=12,
  anims={
   move=anim:new({
-   sprs={54,56},
+   sprs={25,27},
    fpi=3
   }),
   idle=anim:new({
-   sprs={54,55},
+   sprs={25,26},
    fpi=10
   })
  }
 })
 
-player_templates={p2,p3,p8,p14}
+player_templates={p8,p10,p11,p12}
 players={}
 
 enemies={}
@@ -463,11 +520,11 @@ gosoh_timer=120
 blofire_timer=60
 skele_timer=120
 glom_timer=60
-num_enchanted_torches=10
+num_cursed_torches=10
 num_pipes=20
 
 torches={}
-enchanted_torches={}
+cursed_torches={}
 pipes={}
 
 level=1
@@ -478,6 +535,10 @@ cam = {
  x=0,
  y=0
 }
+-- where the first player to join
+-- appears (the camera starts on it)
+spawn={x=0,y=0}
+cam_edge=8 -- players can't get closer than this to a screen edge
 
 minimap=false
 protected=false
@@ -555,7 +616,7 @@ function init()
 
  for x=0,mapw do
 	 for y=0,maph do
-   if x%8==0 and y%8==0 then
+   if (x+1)%8==0 and (y+1)%8==0 then
     local points = {
      {x,y},{x+1,y},{x,y+1},{x+1,y+1}
     }
@@ -563,7 +624,7 @@ function init()
      decorate_floor(p,4)
     end
    end
-   if (x+4)%8==0 and (y+4)%8==0 then
+   if (x+5)%8==0 and (y+5)%8==0 then
     local points = {
      {x-1,y-1},{x-1,y},{x-1,y+1},{x-1,y+2},
      {x+2,y-1},{x+2,y},{x+2,y+1},{x+2,y+2},
@@ -578,9 +639,19 @@ function init()
 
  -- the objects
  if #players>0 then
+  players[1].health=player.health
   place_object(players[1])
-  for p in all(players) do
-   place_object_near(p,players[1].x, players[1].y)
+  -- players already on the new map
+  -- (the rest still have last level's spots)
+  local placed={players[1]}
+  for i=2,#players do
+   local p=players[i]
+   p.health=player.health
+   if not place_object_near(p,players[1].x,players[1].y) then
+    local o=rnd(placed)
+    p.x,p.y=o.x,o.y
+   end
+   add(placed,p)
   end
  end
  enemies={}
@@ -599,8 +670,8 @@ function init()
   add(torches,torch)
  end
 
- enchanted_torches={}
- for t=0,num_enchanted_torches do
+ cursed_torches={}
+ for t=0,num_cursed_torches do
   if level<3 then break end
   local torch={
    x=0,
@@ -612,7 +683,7 @@ function init()
    spawned=0
   }
   place_object(torch)
-  add(enchanted_torches,torch)
+  add(cursed_torches,torch)
  end
 
  pipes={}
@@ -641,13 +712,27 @@ function init()
  key.player=nil
  place_object(key)
  place_object(door)
+
+ if #players>0 then
+  cam.x=players[1].x-64
+  cam.y=players[1].y-64
+ else
+  place_object(spawn)
+  cam.x=spawn.x-64
+  cam.y=spawn.y-64
+ end
+
+ if cam.x<0 then cam.x=0 end
+ if cam.x>896 then cam.x=896 end
+ if cam.y<0 then cam.y=0 end
+ if cam.y>384 then cam.y=384 end
 end
 
 init()
 
 function _update()
  -- turning the minimap on
- for pad=0,4 do
+ for pad=0,3 do
   if btnp(4,pad) and btn(5,pad)
      or btn(4,pad) and btnp(5,pad) then
    if pad_active(pad) then
@@ -658,16 +743,29 @@ function _update()
  end
 
  -- player jumping in
- for pad=0,4 do
+ for pad=0,3 do
   if btn(4,pad) and btn(5,pad) then
-   if not pad_active(pad) then
-    local player=copy(rnd(player_templates))
+   -- only colors nobody is using yet
+   local free={}
+   for t in all(player_templates) do
+    local used=false
+    for p in all(players) do
+     if p.plume_color==t.plume_color then used=true end
+    end
+    if not used then add(free,t) end
+   end
+   if not pad_active(pad) and #free>0 then
+    local player=copy(rnd(free))
     player.pad=pad
     if #players==0 then
-     place_object(player)
-     place_object_near(key,player.x,player.y)
+     player.x,player.y=spawn.x,spawn.y
     else
-     place_object_near(player,players[1].x,players[1].y)
+     if not place_object_near(player,cam.x+64,cam.y+64) then
+      -- no floor near screen center:
+      -- join on top of a random player
+      local p=rnd(players)
+      player.x,player.y=p.x,p.y
+     end
     end
     add(players,player)
    end
@@ -723,7 +821,7 @@ function _update()
  end
 
  if f % blofire_timer==0 then
-  for t in all(enchanted_torches) do
+  for t in all(cursed_torches) do
    local should_spawn=false
    for p in all(players) do
     if is_close(p.x,p.y,t.x,t.y,64) then
@@ -818,13 +916,25 @@ function _update()
   ::continue::
  end
  
+ local died=false
  for p in all(players) do
   if p.health<=0 then
    if key.player==p then
     key.player=nil
    end
    del(players,p)
+   died=true
+
+   for e in all(enemies) do
+    if e.dst==p then
+     e.dst=rnd(players)
+    end
+   end
   end
+ end
+ -- last player died: game over, restart the cart
+ if died and #players==0 then
+  run()
  end
  
  -- enemy sword collision
@@ -856,7 +966,7 @@ function _update()
   torch.burn:update(f)
  end
 
- for torch in all(enchanted_torches) do
+ for torch in all(cursed_torches) do
   torch.burn:update(f)
  end
   
@@ -876,7 +986,7 @@ function _update()
    level+=1
    gosoh_timer-=2
    skele_timer-=2
-   num_enchanted_torches+=1
+   num_cursed_torches+=1
    num_pipes+=1
    init()
    break
@@ -898,19 +1008,38 @@ function _update()
 end
 
 function _draw()
- cam.x=0
- cam.y=0
- for p in all(players) do
-  cam.x+=p.x
-  cam.y+=p.y
- end
- cam.x=cam.x/#players-64
- cam.y=cam.y/#players-64
+ if #players==1 then
+  cam.x=players[1].x-64
+  cam.y=players[1].y-64
 
- if cam.x<0 then cam.x=0 end
- if cam.x>896 then cam.x=896 end
- if cam.y<0 then cam.y=0 end
- if cam.y>384 then cam.y=384 end
+  if cam.x<0 then cam.x=0 end
+  if cam.x>896 then cam.x=896 end
+  if cam.y<0 then cam.y=0 end
+  if cam.y>384 then cam.y=384 end
+ elseif #players>1 then
+  -- players vote: camera moves 1px
+  -- toward the majority direction.
+  -- a move only counts as a vote if
+  -- it's toward the player's half of
+  -- the screen (60 = center for a sprite)
+  local vx,vy=0,0
+  for p in all(players) do
+   local sx,sy=p.x-cam.x,p.y-cam.y
+   if p.mx>0 and sx>60 or p.mx<0 and sx<60 then
+    vx+=p.mx
+   end
+   if p.my>0 and sy>60 or p.my<0 and sy<60 then
+    vy+=p.my
+   end
+  end
+  -- note: pico-8 sgn(0) is 1, so do it by hand
+  vx=vx>0 and 1 or vx<0 and -1 or 0
+  vy=vy>0 and 1 or vy<0 and -1 or 0
+  if vx!=0 and cam_ok(vx,0) then cam.x+=vx end
+  if vy!=0 and cam_ok(0,vy) then cam.y+=vy end
+  cam.x=mid(0,cam.x,896)
+  cam.y=mid(0,cam.y,384)
+ end
 
  cls(1)
 
@@ -1015,16 +1144,16 @@ function _draw()
   end
  end
 
- for torch in all(enchanted_torches) do
+ for torch in all(cursed_torches) do
   if object_in_view(torch,cam) then
    spr(torch.burn.cur,torch.x-cam.x,torch.y-cam.y)
   end
  end
 
- --local fps = stat(7)
+ local fps = stat(7)
  print('level:',2,2,7)
  print(level,26,2,7)
- --print(fps,2,10,7)
+ print(fps,2,10,7)
  --print(cam.x,2,18,7)
  --print(cam.y,2,26,7)
 
@@ -1034,38 +1163,38 @@ function _draw()
  f+=1
 end
 __gfx__
-0000000007700ee00000000007760776222200000000000000000000000000000077770000777700007777000000000000000000000000000007000000000000
-0000000077eeeeee07e00ee007660766200202200077770000777700007777000660606006606060066060600000000000000000000700000007000000000000
-007007007eeeeeee7eeeeeee0666066620020220077777700777777007777770066060600660606006606060000a000000070000000a0000000a000000000000
-00077000eeeeeeeeeeeeeeee000000002222000007077070070770700707707000666600006666000066660000aca000007a700007aca700770a077000000000
-000770000eeeeee0eeeeeeee7760776000002222070770700707707007077070000606000000600000006000000a000000070000000a0000000a000000000000
-0070070000eeee000eeeeee076607660022020020777777007777770077777700000700000070000000007000009000000090000000700000007000000000000
-00000000000ee00000eeee00666066600220200207077070007707700770770000070700007070000000707000099000000a0000009900000007000000000000
-0000000000000000000ee00000000000000022220000000000000000000000000000600000060000000006000009000000090000000900000009000000000000
-07700770000000bbbb0000000220000022000000220000000ee00000ee000000ee0000000ee00000ee000000ee00000000000000000620000000000000000000
-7cc77cc7bbbbbbbbbbbbbbbb226666600220000002200000eeccccc00ee000000ee00000ee6666600ee000000ee0000000600000000620000000000000000000
-7cccccc7bbbbbbbbbbbbbbbb00667670006666600066666000cc7c7000ccccc000ccccc000667670006666600066666000d7777006dddd200000000000000000
-7cccccc7bbbbbbbbbbbbbbbb00667670006676700066767000cc7c7000cc7c7000cc7c7000667670006676700066767066d66667007662000000000000000000
-07cccc70333333333333333300666660006676700066767000ccccc000cc7c7000cc7c7000666660006676700066767022d66662007662000000000000000000
-007cc700bbbbbbbbbbbbbbbb000666000066666000666660000ccc0000ccccc000ccccc000066600006666600066666000d22220007662000000000000000000
-00077000000000bbbb000000000666000006660000066600000ccc00000ccc00000ccc0000066600000666000006660000200000007662000000000000000000
-00000000000000000000000000600060006000600006060000c000c000c000c0000c0c0000600060006000600006060000000000000720000000000000000000
-00000000000000000000000008008000000000000000000008800000880000008800000000777700000000000000000000000000000000000000000000000000
-077007700000000000000000088088000000000000000000885555500880000008800000078aa870000000000000000000000000000000000000000000000000
-7cc77cc7000000000000000000888800008080000000000000557570005555500055555078acca87000000000000000000000000000000000000000000000000
-7cccccc7000000000000000008878780008888000000000000557570005575700055757068acca86000000000000000000000000000000000000000000000000
-7cccccc70000000000000000088787800887878000000000005555500055757000557570688aa886000000000000000000000000000000000000000000000000
-07cccc70000000000000000008888880088787800000000000055500005555500055555068acca86000000000000000000000000000000000000000000000000
-007cc70000000000000000000088880000888800000000000005550000055500000555006acccca6000000000000000000000000000000000000000000000000
-00077000000000000000000000000000000000000000000000500050005000500005050067777776000000000000000000000000000000000000000000000000
-000880000008800000088000000000000000bb000000000003300000330000003300000000077770000000000000000000000000000000000000000000000000
-008800000008800000008800000bb000000bbbb00000000033ddddd0033000000330000000760607000777700007777000000000000000000000000000000000
-00888000008888000008880000bbbb0000bb7b7b00bbbb0000dd7d7000ddddd000ddddd000660606007606070076060700000000000000000000000000000000
-0088880000888800008888000bbb7b700bbb7b7b0bbbbbb000dd7d7000dd7d7000dd7d7000006060006606060066060600000000000000000000000000000000
-00a88a0000a88a0000a88a000bbb7b700bbbbbbbbbbb7b7b00ddddd000dd7d7000dd7d7000000000000060600000606000000000000000000000000000000000
-000aa000000aa000000aa0000bbbbbb00bbbbbb0bbbb7b7b000ddd0000ddddd000ddddd000777000000000000000000000000000000000000000000000000000
-000cc000000cc000000cc00000bbbb0000bbbb000bbbbbbb000ddd00000ddd00000ddd0000666000007770000077700000000000000000000000000000000000
-000aa000000aa000000aa00000000000000000000000000000d000d000d000d0000d0d0006000600060006000060600000000000000000000000000000000000
+00000000000000000000000007760776222200000000000000000000000000000077770000777700007777000000000000000000000000000007000000000000
+00000000000000000000000007660766200202200077770000777700007777000660606006606060066060600000000000000000000700000007000000000000
+0070070000000000000000000666066620020220077777700777777007777770066060600660606006606060000a000000070000000a0000000a000000000000
+000770000000000000000000000000002222000007077070070770700707707000666600006666000066660000aca000007a700007aca700770a077000000000
+0007700000000000000000007760776000002222070770700707707007077070000606000000600000006000000a000000070000000a0000000a000000000000
+00700700000000000000000076607660022020020777777007777770077777700000700000070000000007000009000000090000000700000007000000000000
+000000000000000000000000666066600220200207077070007707700770770000070700007070000000707000099000000a0000009900000007000000000000
+00000000000000000000000000000000000022220000000000000000000000000000600000060000000006000009000000090000000900000009000000000000
+00000000000000bbbb0000000880000088000000880000000aa00000aa000000aa0000000cc00000cc000000cc00000000000000000620000000000000000000
+00000000bbbbbbbbbbbbbbbb886666600880000008800000aa6666600aa000000aa00000cc6666600cc000000cc0000000600000000620000000000000000000
+00000000bbbbbbbbbbbbbbbb00667670006666600066666000667670006666600066666000667670006666600066666000d7777006dddd200000000000000000
+00000000bbbbbbbbbbbbbbbb00667670006676700066767000667670006676700066767000667670006676700066767066d66667007662000000000000000000
+00000000333333333333333300666660006676700066767000666660006676700066767000666660006676700066767022d66662007662000000000000000000
+00000000bbbbbbbbbbbbbbbb00066600006666600066666000066600006666600066666000066600006666600066666000d22220007662000000000000000000
+00000000000000bbbb00000000066600000666000006660000066600000666000006660000066600000666000006660000200000007662000000000000000000
+00000000000000000000000000600060006000600006060000600060006000600006060000600060006000600006060000000000000720000000000000000000
+0000000000000000000000000800800000000000000000000bb00000bb000000bb00000000777700000000000000000000000000000000000000000000000000
+000000000000000000000000088088000000000000000000bb6666600bb000000bb00000078aa870000000000000000000000000000000000000000000000000
+00000000000000000000000000888800008080000000000000667670006666600066666078acca87000000000000000000000000000000000000000000000000
+00000000000000000000000008878780008888000000000000667670006676700066767068acca86000000000000000000000000000000000000000000000000
+000000000000000000000000088787800887878000000000006666600066767000667670688aa886000000000000000000000000000000000000000000000000
+00000000000000000000000008888880088787800000000000066600006666600066666068acca86000000000000000000000000000000000000000000000000
+0000000000000000000000000088880000888800000000000006660000066600000666006acccca6000000000000000000000000000000000000000000000000
+00000000000000000000000000000000000000000000000000600060006000600006060067777776000000000000000000000000000000000000000000000000
+000880000008800000088000000000000000bb000000000000000000000000000000000000077770000000000000000000000000000000000000000000000000
+008800000008800000008800000bb000000bbbb00000000000000000000000000000000000760607000777700007777000000000000000000000000000000000
+00888000008888000008880000bbbb0000bb7b7b00bbbb0000000000000000000000000000660606007606070076060700000000000000000000000000000000
+0088880000888800008888000bbb7b700bbb7b7b0bbbbbb000000000000000000000000000006060006606060066060600000000000000000000000000000000
+00a88a0000a88a0000a88a000bbb7b700bbbbbbbbbbb7b7b00000000000000000000000000000000000060600000606000000000000000000000000000000000
+000aa000000aa000000aa0000bbbbbb00bbbbbb0bbbb7b7b00000000000000000000000000777000000000000000000000000000000000000000000000000000
+000cc000000cc000000cc00000bbbb0000bbbb000bbbbbbb00000000000000000000000000666000007770000077700000000000000000000000000000000000
+000aa000000aa000000aa00000000000000000000000000000000000000000000000000006000600060006000060600000000000000000000000000000000000
 __label__
 17761776177617761776177617761776177617761776177617761776111111111111111117761776177617761776177617761776177617761776177617761776
 17661766176617661766176617661766176617661766176617661766111111111111111117661766176617661766176617661766176617661766176617661766
