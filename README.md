@@ -1,1 +1,1 @@
-# Pico Swords With Friends
+# Swords With Friends
