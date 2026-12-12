@@ -1150,10 +1150,10 @@ function _draw()
   end
  end
 
- local fps = stat(7)
+ --local fps = stat(7)
  print('level:',2,2,7)
  print(level,26,2,7)
- print(fps,2,10,7)
+ --print(fps,2,10,7)
  --print(cam.x,2,18,7)
  --print(cam.y,2,26,7)
 
